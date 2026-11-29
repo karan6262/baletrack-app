@@ -680,7 +680,7 @@ createdAt: serverTimestamp()
 e.target.reset();
 });
 
-// PDF / Image Extraction — Sends 1 page at a time to prevent Vercel timeouts & "Load failed"
+// PDF / Image Extraction — 1 page at a time + auto-compress + 3x retry on 4G / Safari "Load failed"
 const fileInput = document.getElementById("fileInput");
 const extractStatus = document.getElementById("extractStatus");
 const reviewSection = document.getElementById("reviewSection");
@@ -702,7 +702,7 @@ extractStatus.textContent = "Reading invoice pages...";
 try {
 const dataUrls = file.type === "application/pdf"
 ? await pdfToDataUrls(file)
-: [await fileToDataUrl(file)];
+: [await compressImageToDataUrl(file)];
 
 previewThumbs.innerHTML = "";
 dataUrls.forEach((url, idx) => {
@@ -724,7 +724,13 @@ const combined = { invoiceNumber: "", invoiceDate: "", supplier: "", items: [] }
 
 for (let i = 0; i < base64Images.length; i++) {
 extractStatus.textContent = `Analyzing page ${i + 1} of ${base64Images.length} with AI...`;
-const pageData = await extractViaServer([base64Images[i]]);
+const pageData = await extractViaServerWithRetry(
+[base64Images[i]],
+3,
+(nextAttempt, maxAttempts) => {
+extractStatus.textContent = `Connection dropped on page ${i + 1} — retrying (${nextAttempt}/${maxAttempts})...`;
+}
+);
 
 if (!combined.invoiceNumber && pageData.invoiceNumber) combined.invoiceNumber = pageData.invoiceNumber;
 if (!combined.invoiceDate && pageData.invoiceDate) combined.invoiceDate = pageData.invoiceDate;
@@ -768,16 +774,37 @@ urls.push(canvas.toDataURL("image/jpeg", 0.75));
 return urls;
 }
 
-function fileToDataUrl(file) {
+function compressImageToDataUrl(file) {
 return new Promise((resolve, reject) => {
 const reader = new FileReader();
-reader.onload = () => resolve(reader.result);
 reader.onerror = reject;
+reader.onload = () => {
+const img = new Image();
+img.onerror = reject;
+img.onload = () => {
+const maxDim = 1600;
+let { width, height } = img;
+if (width > maxDim || height > maxDim) {
+const ratio = Math.min(maxDim / width, maxDim / height);
+width = Math.round(width * ratio);
+height = Math.round(height * ratio);
+}
+const canvas = document.createElement("canvas");
+canvas.width = width;
+canvas.height = height;
+canvas.getContext("2d").drawImage(img, 0, 0, width, height);
+resolve(canvas.toDataURL("image/jpeg", 0.78));
+};
+img.src = reader.result;
+};
 reader.readAsDataURL(file);
 });
 }
 
-async function extractViaServer(base64Images) {
+async function extractViaServerWithRetry(base64Images, maxAttempts = 3, onRetry) {
+let lastError;
+for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+try {
 const res = await fetch("/api/extract", {
 method: "POST",
 headers: { "Content-Type": "application/json" },
@@ -791,8 +818,28 @@ data = JSON.parse(text);
 } catch {
 throw new Error(`Server returned an unexpected response (${res.status}).`);
 }
-if (!res.ok) throw new Error(data.error || "Extraction failed");
+
+if (!res.ok) {
+// Retry on temporary server/rate-limit errors
+if ([429, 502, 503, 504].includes(res.status) && attempt < maxAttempts) {
+throw new Error(data.error || `Temporary server error (${res.status})`);
+}
+const fatal = new Error(data.error || "Extraction failed");
+fatal.noRetry = true;
+throw fatal;
+}
+
 return data;
+} catch (err) {
+lastError = err;
+if (err.noRetry || attempt >= maxAttempts) {
+throw err;
+}
+if (onRetry) onRetry(attempt + 1, maxAttempts);
+await new Promise((r) => setTimeout(r, 2000));
+}
+}
+throw lastError;
 }
 
 function addReviewRow(item = {}) {
