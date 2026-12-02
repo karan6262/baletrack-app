@@ -14,7 +14,7 @@ module.exports = async function handler(req, res) {
       return res.status(400).json({ error: "No invoice images provided." });
     }
 
-    const prompt = `Extract all bale items from this invoice page.
+    const prompt = `Extract all line items from this textile/wholesale invoice page.
 Return ONLY valid JSON with this exact structure:
 {
   "invoiceNumber": "",
@@ -24,7 +24,14 @@ Return ONLY valid JSON with this exact structure:
     { "baleNumber": "", "description": "", "quantity": "" }
   ]
 }
-Extract EVERY row on this page. Combine multi-column details clearly into description if needed. Do not include markdown or extra text.`;
+
+STRICT RULES FOR "baleNumber":
+- Invoices use different column headers for Bale Number. Look for ANY of these exact or abbreviated labels:
+  "Bale No", "Bale Number", "B/No", "Challan No", "Challan Number", "Ch. No", "Chl No", "Case No", "Case Number", "C/No", "Pkg No", "Parcel No", "Bundle No", "Box No".
+- Put that value into "baleNumber". Do NOT confuse the main header Invoice/Bill Number with the item's Bale/Challan/Case Number.
+- If multiple item rows belong to the same Bale/Case/Challan and the number is only printed on the first row (blank below it), repeat that same baleNumber on those following rows.
+- Extract EVERY item row on this page. Combine quality/shade/fabric columns clearly into "description".
+- Return pure JSON only, no markdown or extra text.`;
 
     const combined = {
       invoiceNumber: "",
@@ -33,7 +40,6 @@ Extract EVERY row on this page. Combine multi-column details clearly into descri
       items: []
     };
 
-    // Scan each page one by one so Page 2 and Page 3 are never skipped
     for (let i = 0; i < images.length; i++) {
       const b64 = images[i];
       const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
