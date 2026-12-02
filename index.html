@@ -23,7 +23,6 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
 <!-- ===================================================================== -->
 <!-- DO NOT EDIT ANYTHING BELOW THIS LINE -->
 <!-- ===================================================================== -->
-
 <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script>
@@ -86,30 +85,31 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
       </div>
     </div>
 
-    <!-- Action Cards: PDF Upload & Manual Entry -->
+    <!-- Action Cards: Multi-PDF Upload & Manual Entry -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <!-- AI PDF / Image Upload -->
       <section class="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
         <div class="flex items-start justify-between gap-2">
           <div>
-            <h2 class="text-base font-semibold text-slate-900">Scan Multi-Column PDF or Photo Invoice</h2>
-            <p class="text-xs text-slate-500 mt-0.5">Reads exact PDF text for 100% accurate Bale / Challan / Case numbers.</p>
+            <h2 class="text-base font-semibold text-slate-900">Scan Single or Multiple PDFs / Photos</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Select multiple invoices at once. Reads exact PDF text for 100% accurate Bale / Challan / Case numbers.</p>
           </div>
-          <span class="text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 px-2.5 py-0.5 rounded-full">Exact Text + AI</span>
+          <span class="text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 px-2.5 py-0.5 rounded-full whitespace-nowrap">Batch Mode</span>
         </div>
 
         <label class="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 hover:border-indigo-500 hover:bg-indigo-50/40 rounded-2xl p-7 cursor-pointer transition bg-slate-50">
-          <input id="fileInput" type="file" accept="application/pdf,image/*" class="hidden" />
+          <input id="fileInput" type="file" accept="application/pdf,image/*" multiple class="hidden" />
           <div class="w-12 h-12 rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center mb-3">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2"/>
             </svg>
           </div>
-          <span class="text-sm font-semibold text-slate-800">Click or tap to upload PDF / Invoice Photo</span>
-          <span id="fileNameLabel" class="text-xs text-slate-500 mt-1">Supports multi-page PDF (up to 10 pages), JPG, PNG</span>
+          <span class="text-sm font-semibold text-slate-800 text-center">Click or tap to select 1 or multiple PDFs / Photos</span>
+          <span id="fileNameLabel" class="text-xs text-slate-500 mt-1 text-center">Upload as many files as you need — scans patiently in queue</span>
         </label>
 
         <div id="extractStatus" class="hidden text-sm font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-xl px-4 py-2.5"></div>
+        <div id="batchErrors" class="hidden text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-4 py-2.5 space-y-1"></div>
       </section>
 
       <!-- Manual Entry -->
@@ -152,7 +152,7 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="text-base font-bold text-indigo-700">Review & Edit Extracted Bales</h2>
-          <p class="text-xs text-slate-500">Compare the total bales count below with your invoice to make sure nothing was missed.</p>
+          <p class="text-xs text-slate-500">Compare the total bales count below with your invoices before saving.</p>
         </div>
         <div class="flex flex-wrap gap-2">
           <button id="mergeReviewBtn" class="text-xs font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-3 py-2 rounded-xl transition">Merge Same Bales & Sum Qty</button>
@@ -173,8 +173,8 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
           <p id="scanTotalRows" class="text-2xl font-bold text-slate-900 mt-0.5">0</p>
         </div>
         <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
-          <p class="text-[11px] font-semibold text-slate-500 uppercase">Pages Scanned</p>
-          <p id="scanPagesCount" class="text-2xl font-bold text-slate-900 mt-0.5">0</p>
+          <p class="text-[11px] font-semibold text-slate-500 uppercase">Files / Pages</p>
+          <p id="scanPagesCount" class="text-2xl font-bold text-slate-900 mt-0.5">0 / 0</p>
         </div>
         <div id="scanMissingBox" class="bg-emerald-50 border border-emerald-200 rounded-xl p-3">
           <p id="scanMissingLabel" class="text-[11px] font-semibold text-emerald-700 uppercase">Missing Bale Nos.</p>
@@ -185,31 +185,17 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
       <!-- Invoice Page Thumbnails -->
       <div id="previewThumbs" class="flex gap-3 overflow-x-auto pb-2"></div>
 
-      <!-- Invoice Header Fields -->
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
-        <div>
-          <label class="block text-xs font-medium text-slate-500 mb-1">Invoice Number</label>
-          <input id="revInvoiceNo" placeholder="Invoice Number" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm" />
-        </div>
-        <div>
-          <label class="block text-xs font-medium text-slate-500 mb-1">Supplier Name</label>
-          <input id="revSupplier" placeholder="Supplier Name" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm" />
-        </div>
-        <div>
-          <label class="block text-xs font-medium text-slate-500 mb-1">Invoice Date</label>
-          <input id="revDate" placeholder="Invoice Date" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm" />
-        </div>
-      </div>
-
-      <!-- Editable Rows Table -->
+      <!-- Editable Rows Table (Includes Invoice No. & Supplier per row for multi-PDF batches) -->
       <div class="overflow-x-auto">
         <table class="w-full text-sm text-left">
           <thead class="text-xs uppercase text-slate-500 bg-slate-50 border-y border-slate-200">
             <tr>
-              <th class="py-2.5 px-2">Bale / Challan / Case No.</th>
-              <th class="py-2.5 px-2">Description</th>
-              <th class="py-2.5 px-2">Qty / Meters</th>
-              <th class="py-2.5 px-2 w-10"></th>
+              <th class="py-2.5 px-2 min-w-[130px]">Bale / Case No.</th>
+              <th class="py-2.5 px-2 min-w-[200px]">Description</th>
+              <th class="py-2.5 px-2 min-w-[100px]">Qty / Mtrs</th>
+              <th class="py-2.5 px-2 min-w-[120px]">Invoice No.</th>
+              <th class="py-2.5 px-2 min-w-[130px]">Supplier</th>
+              <th class="py-2.5 px-2 w-8"></th>
             </tr>
           </thead>
           <tbody id="reviewTableBody" class="divide-y divide-slate-200"></tbody>
@@ -270,7 +256,7 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
       <div id="mobileCards" class="md:hidden space-y-3"></div>
 
       <div id="emptyState" class="hidden text-center py-12 text-slate-400 text-sm">
-        No bale records match your filter. Upload a PDF invoice or add a bale manually above.
+        No bale records match your filter. Upload PDF invoices or add a bale manually above.
       </div>
     </section>
   </main>
@@ -335,6 +321,7 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
     let db = null;
     let allBales = [];
     let viewMode = "grouped";
+    let lastScannedFiles = 0;
     let lastScannedPages = 0;
 
     const missingFirebase = !cfg.firebase.apiKey || cfg.firebase.apiKey.includes("PASTE_YOUR");
@@ -718,7 +705,7 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
 
       document.getElementById("scanUniqueBales").textContent = uniqueBales.size;
       document.getElementById("scanTotalRows").textContent = rows.length;
-      document.getElementById("scanPagesCount").textContent = lastScannedPages;
+      document.getElementById("scanPagesCount").textContent = `${lastScannedFiles} / ${lastScannedPages}`;
       document.getElementById("scanMissingCount").textContent = missingCount;
 
       const missingBox = document.getElementById("scanMissingBox");
@@ -748,7 +735,6 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
 
       if (items.length === 0) return "";
 
-      // Sort top-to-bottom (higher Y is higher on page), then left-to-right
       items.sort((a, b) => (Math.abs(b.y - a.y) > 4 ? b.y - a.y : a.x - b.x));
 
       const lines = [];
@@ -769,9 +755,10 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
       return lines.join("\n");
     }
 
-    // PDF / Image Extraction
+    // Multi-File PDF / Image Batch Extraction
     const fileInput = document.getElementById("fileInput");
     const extractStatus = document.getElementById("extractStatus");
+    const batchErrors = document.getElementById("batchErrors");
     const reviewSection = document.getElementById("reviewSection");
     const reviewTableBody = document.getElementById("reviewTableBody");
     const previewThumbs = document.getElementById("previewThumbs");
@@ -781,72 +768,122 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
     zoomModal.addEventListener("click", () => zoomModal.classList.add("hidden"));
 
     fileInput.addEventListener("change", async (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
+      const files = [...e.target.files];
+      if (files.length === 0) return;
 
-      document.getElementById("fileNameLabel").textContent = file.name;
+      document.getElementById("fileNameLabel").textContent =
+        files.length === 1 ? files[0].name : `${files.length} files selected`;
+
       extractStatus.classList.remove("hidden");
-      extractStatus.textContent = "Reading invoice pages...";
+      batchErrors.classList.add("hidden");
+      batchErrors.innerHTML = "";
+      previewThumbs.innerHTML = "";
+      reviewTableBody.innerHTML = "";
+
+      lastScannedFiles = files.length;
+      lastScannedPages = 0;
+      const errors = [];
 
       try {
-        let pages = [];
+        for (let fIdx = 0; fIdx < files.length; fIdx++) {
+          const file = files[fIdx];
+          extractStatus.textContent = `File ${fIdx + 1} of ${files.length} (${file.name}): Preparing pages...`;
 
-        if (file.type === "application/pdf") {
-          pages = await processPdfPages(file);
-        } else {
-          const dataUrl = await compressImageToDataUrl(file);
-          pages = [{ thumbUrl: dataUrl, exactText: "", base64: dataUrl.split(",")[1] }];
-        }
-
-        lastScannedPages = pages.length;
-        previewThumbs.innerHTML = "";
-        pages.forEach((p, idx) => {
-          const wrap = document.createElement("div");
-          wrap.className = "flex-shrink-0 text-center";
-          wrap.innerHTML = `
-            <img src="${p.thumbUrl}" alt="Page ${idx + 1}" class="h-24 w-auto rounded-lg border border-slate-300 shadow-sm cursor-zoom-in hover:border-indigo-500 transition" />
-            <span class="block text-[11px] text-slate-500 mt-1">Page ${idx + 1} ${p.exactText.length > 40 ? "(Text)" : "(Img)"}</span>
-          `;
-          wrap.querySelector("img").addEventListener("click", () => {
-            zoomImg.src = p.thumbUrl;
-            zoomModal.classList.remove("hidden");
-          });
-          previewThumbs.appendChild(wrap);
-        });
-
-        const combined = { invoiceNumber: "", invoiceDate: "", supplier: "", items: [] };
-
-        for (let i = 0; i < pages.length; i++) {
-          const p = pages[i];
-          const useExactText = p.exactText && p.exactText.length > 40;
-          extractStatus.textContent = `Analyzing page ${i + 1} of ${pages.length} (${useExactText ? "Exact Text" : "High-Res Vision"})...`;
-
-          const payload = useExactText ? { text: p.exactText } : { images: [p.base64] };
-          const pageData = await extractViaServerWithRetry(
-            payload,
-            3,
-            (nextAttempt, maxAttempts) => {
-              extractStatus.textContent = `Waiting 8s for rate limit / connection on page ${i + 1} — retrying (${nextAttempt}/${maxAttempts})...`;
+          let pages = [];
+          try {
+            if (file.type === "application/pdf") {
+              pages = await processPdfPages(file);
+            } else {
+              const dataUrl = await compressImageToDataUrl(file);
+              pages = [{ thumbUrl: dataUrl, exactText: "", base64: dataUrl.split(",")[1] }];
             }
-          );
+          } catch (fileErr) {
+            errors.push(`${file.name}: Could not open file (${fileErr.message})`);
+            continue;
+          }
 
-          if (!combined.invoiceNumber && pageData.invoiceNumber) combined.invoiceNumber = pageData.invoiceNumber;
-          if (!combined.invoiceDate && pageData.invoiceDate) combined.invoiceDate = pageData.invoiceDate;
-          if (!combined.supplier && pageData.supplier) combined.supplier = pageData.supplier;
-          if (Array.isArray(pageData.items)) combined.items.push(...pageData.items);
+          lastScannedPages += pages.length;
+
+          // Add thumbnails for this file
+          pages.forEach((p, pIdx) => {
+            const wrap = document.createElement("div");
+            wrap.className = "flex-shrink-0 text-center max-w-[90px]";
+            wrap.innerHTML = `
+              <img src="${p.thumbUrl}" alt="${escapeHtml(file.name)} P${pIdx + 1}" class="h-24 w-auto mx-auto rounded-lg border border-slate-300 shadow-sm cursor-zoom-in hover:border-indigo-500 transition" />
+              <span class="block text-[10px] text-slate-500 mt-1 truncate" title="${escapeHtml(file.name)}">F${fIdx + 1} P${pIdx + 1} ${p.exactText.length > 40 ? "(Text)" : "(Img)"}</span>
+            `;
+            wrap.querySelector("img").addEventListener("click", () => {
+              zoomImg.src = p.thumbUrl;
+              zoomModal.classList.remove("hidden");
+            });
+            previewThumbs.appendChild(wrap);
+          });
+
+          let fileInvoiceNo = "";
+          let fileSupplier = "";
+
+          for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+            const p = pages[pIdx];
+            const useExactText = p.exactText && p.exactText.length > 40;
+            extractStatus.textContent =
+              `File ${fIdx + 1}/${files.length} (${file.name}) — Page ${pIdx + 1}/${pages.length} (${useExactText ? "Exact Text" : "High-Res Vision"})...`;
+
+            try {
+              const payload = useExactText ? { text: p.exactText } : { images: [p.base64] };
+              const pageData = await extractViaServerWithRetry(
+                payload,
+                6,
+                (nextAttempt, maxAttempts) => {
+                  extractStatus.textContent =
+                    `File ${fIdx + 1}/${files.length} Page ${pIdx + 1}: Waiting 10s for rate limit / network — retry ${nextAttempt}/${maxAttempts}...`;
+                }
+              );
+
+              if (!fileInvoiceNo && pageData.invoiceNumber) fileInvoiceNo = pageData.invoiceNumber;
+              if (!fileSupplier && pageData.supplier) fileSupplier = pageData.supplier;
+
+              const inv = pageData.invoiceNumber || fileInvoiceNo || "";
+              const sup = pageData.supplier || fileSupplier || "";
+
+              if (Array.isArray(pageData.items)) {
+                pageData.items.forEach((item) => {
+                  addReviewRow({
+                    baleNumber: item.baleNumber || "",
+                    description: item.description || "",
+                    quantity: item.quantity || "",
+                    invoiceNumber: inv,
+                    supplier: sup
+                  });
+                });
+              }
+
+              // Update live summary & show review table progressively as pages finish
+              updateScanSummary();
+              reviewSection.classList.remove("hidden");
+
+              // Small polite pause between pages in multi-file batches to reduce rate-limit hits
+              if (fIdx < files.length - 1 || pIdx < pages.length - 1) {
+                await new Promise((r) => setTimeout(r, 1500));
+              }
+            } catch (pageErr) {
+              errors.push(`${file.name} (Page ${pIdx + 1}): ${pageErr.message}`);
+            }
+          }
         }
 
-        document.getElementById("revInvoiceNo").value = combined.invoiceNumber || "";
-        document.getElementById("revSupplier").value = combined.supplier || "";
-        document.getElementById("revDate").value = combined.invoiceDate || "";
-
-        reviewTableBody.innerHTML = "";
-        combined.items.forEach((item) => addReviewRow(item));
-        if (combined.items.length === 0) addReviewRow({});
-
+        if (reviewTableBody.querySelectorAll("tr").length === 0) {
+          addReviewRow({});
+        }
         updateScanSummary();
         reviewSection.classList.remove("hidden");
         extractStatus.classList.add("hidden");
+
+        if (errors.length > 0) {
+          batchErrors.classList.remove("hidden");
+          batchErrors.innerHTML = `<strong class="block">Some pages had issues:</strong>` +
+            errors.map((err) => `<div>• ${escapeHtml(err)}</div>`).join("");
+        }
+
         reviewSection.scrollIntoView({ behavior: "smooth", block: "start" });
       } catch (err) {
         extractStatus.textContent = "Error: " + err.message;
@@ -859,14 +896,12 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
       const arrayBuffer = await file.arrayBuffer();
       const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
       const pages = [];
-      const maxPages = Math.min(pdf.numPages, 10);
 
-      for (let i = 1; i <= maxPages; i++) {
+      for (let i = 1; i <= pdf.numPages; i++) {
         const page = await pdf.getPage(i);
         const exactText = await extractExactPageText(page);
         const isScannedImage = exactText.length <= 40;
 
-        // Render high-res (2.0x) if it's a scanned image PDF, or fast thumbnail (1.0x) if we already have exact text
         const viewport = page.getViewport({ scale: isScannedImage ? 2.0 : 1.0 });
         const canvas = document.createElement("canvas");
         canvas.width = viewport.width;
@@ -910,7 +945,7 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
       });
     }
 
-    async function extractViaServerWithRetry(payload, maxAttempts = 3, onRetry) {
+    async function extractViaServerWithRetry(payload, maxAttempts = 6, onRetry) {
       let lastError;
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         try {
@@ -944,7 +979,7 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
             throw err;
           }
           if (onRetry) onRetry(attempt + 1, maxAttempts);
-          await new Promise((r) => setTimeout(r, 8000));
+          await new Promise((r) => setTimeout(r, 10000));
         }
       }
       throw lastError;
@@ -953,10 +988,12 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
     function addReviewRow(item = {}) {
       const tr = document.createElement("tr");
       tr.innerHTML = `
-        <td class="py-2 px-2"><input class="r-bale w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm focus:bg-white" value="${escapeHtml(item.baleNumber || "")}" placeholder="Bale / Challan / Case No." /></td>
-        <td class="py-2 px-2"><input class="r-desc w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm focus:bg-white" value="${escapeHtml(item.description || "")}" placeholder="Description" /></td>
-        <td class="py-2 px-2"><input class="r-qty w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm focus:bg-white" value="${escapeHtml(item.quantity || "")}" placeholder="Qty / Mtrs" /></td>
-        <td class="py-2 px-2 text-center"><button class="r-del text-rose-500 hover:text-rose-700 font-bold text-sm" title="Remove row">✕</button></td>
+        <td class="py-2 px-1.5"><input class="r-bale w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-sm focus:bg-white" value="${escapeHtml(item.baleNumber || "")}" placeholder="Bale / Case No." /></td>
+        <td class="py-2 px-1.5"><input class="r-desc w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-sm focus:bg-white" value="${escapeHtml(item.description || "")}" placeholder="Description" /></td>
+        <td class="py-2 px-1.5"><input class="r-qty w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-sm focus:bg-white" value="${escapeHtml(item.quantity || "")}" placeholder="Qty / Mtrs" /></td>
+        <td class="py-2 px-1.5"><input class="r-inv w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-sm focus:bg-white" value="${escapeHtml(item.invoiceNumber || "")}" placeholder="Invoice No." /></td>
+        <td class="py-2 px-1.5"><input class="r-sup w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-sm focus:bg-white" value="${escapeHtml(item.supplier || "")}" placeholder="Supplier" /></td>
+        <td class="py-2 px-1.5 text-center"><button class="r-del text-rose-500 hover:text-rose-700 font-bold text-sm" title="Remove row">✕</button></td>
       `;
       tr.querySelector(".r-bale").addEventListener("input", updateScanSummary);
       tr.querySelector(".r-del").addEventListener("click", () => {
@@ -975,15 +1012,19 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
         const baleNumber = row.querySelector(".r-bale").value.trim();
         const description = row.querySelector(".r-desc").value.trim();
         const quantity = row.querySelector(".r-qty").value.trim();
+        const invoiceNumber = row.querySelector(".r-inv").value.trim();
+        const supplier = row.querySelector(".r-sup").value.trim();
         if (!baleNumber && !description) return;
 
         const key = baleNumber ? baleNumber.toLowerCase() : `__empty_${idx}`;
         if (!merged.has(key)) {
-          merged.set(key, { baleNumber, descriptions: [], quantities: [] });
+          merged.set(key, { baleNumber, descriptions: [], quantities: [], invoices: new Set(), suppliers: new Set() });
         }
         const entry = merged.get(key);
         if (description) entry.descriptions.push(quantity ? `${description} (${quantity})` : description);
         if (quantity) entry.quantities.push(quantity);
+        if (invoiceNumber) entry.invoices.add(invoiceNumber);
+        if (supplier) entry.suppliers.add(supplier);
       });
 
       reviewTableBody.innerHTML = "";
@@ -991,7 +1032,9 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
         addReviewRow({
           baleNumber: entry.baleNumber,
           description: entry.descriptions.join(" | "),
-          quantity: sumQuantities(entry.quantities)
+          quantity: sumQuantities(entry.quantities),
+          invoiceNumber: [...entry.invoices].join(", "),
+          supplier: [...entry.suppliers].join(", ")
         });
       });
       updateScanSummary();
@@ -1005,22 +1048,22 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
 
     document.getElementById("saveReviewBtn").addEventListener("click", async () => {
       if (!db) return alert("Please add your Firebase config at the top of index.html first.");
-      const inv = document.getElementById("revInvoiceNo").value.trim();
-      const sup = document.getElementById("revSupplier").value.trim();
       const rows = [...reviewTableBody.querySelectorAll("tr")];
 
       for (const row of rows) {
         const baleNumber = row.querySelector(".r-bale").value.trim();
         const description = row.querySelector(".r-desc").value.trim();
         const quantity = row.querySelector(".r-qty").value.trim();
+        const invoiceNumber = row.querySelector(".r-inv").value.trim();
+        const supplier = row.querySelector(".r-sup").value.trim();
         if (!baleNumber && !description) continue;
 
         await addDoc(collection(db, "bales"), {
           baleNumber,
           description,
           quantity,
-          invoiceNumber: inv,
-          supplier: sup,
+          invoiceNumber,
+          supplier,
           createdAt: serverTimestamp()
         });
       }
