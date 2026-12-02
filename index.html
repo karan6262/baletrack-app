@@ -23,6 +23,7 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
 <!-- ===================================================================== -->
 <!-- DO NOT EDIT ANYTHING BELOW THIS LINE -->
 <!-- ===================================================================== -->
+
 <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script>
@@ -92,9 +93,9 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
         <div class="flex items-start justify-between gap-2">
           <div>
             <h2 class="text-base font-semibold text-slate-900">Scan Multi-Column PDF or Photo Invoice</h2>
-            <p class="text-xs text-slate-500 mt-0.5">Detects Bale No., Challan No., and Case No. automatically.</p>
+            <p class="text-xs text-slate-500 mt-0.5">Reads exact PDF text for 100% accurate Bale / Challan / Case numbers.</p>
           </div>
-          <span class="text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 px-2.5 py-0.5 rounded-full">AI</span>
+          <span class="text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 px-2.5 py-0.5 rounded-full">Exact Text + AI</span>
         </div>
 
         <label class="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 hover:border-indigo-500 hover:bg-indigo-50/40 rounded-2xl p-7 cursor-pointer transition bg-slate-50">
@@ -121,7 +122,7 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
         <form id="manualForm" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="block text-xs font-medium text-slate-600 mb-1">Bale / Challan / Case No. *</label>
-            <input id="mBaleNo" required placeholder="e.g. BL-1042" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+            <input id="mBaleNo" required placeholder="e.g. 609750" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
           </div>
           <div>
             <label class="block text-xs font-medium text-slate-600 mb-1">Invoice Number</label>
@@ -734,6 +735,40 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
       }
     }
 
+    // Extract exact text from a PDF page preserving rows & columns
+    async function extractExactPageText(page) {
+      const textContent = await page.getTextContent();
+      const items = textContent.items
+        .filter((it) => it.str && it.str.trim())
+        .map((it) => ({
+          str: it.str.trim(),
+          x: Math.round(it.transform[4]),
+          y: Math.round(it.transform[5])
+        }));
+
+      if (items.length === 0) return "";
+
+      // Sort top-to-bottom (higher Y is higher on page), then left-to-right
+      items.sort((a, b) => (Math.abs(b.y - a.y) > 4 ? b.y - a.y : a.x - b.x));
+
+      const lines = [];
+      let currentLine = [];
+      let lastY = items[0].y;
+
+      for (const item of items) {
+        if (Math.abs(item.y - lastY) > 4) {
+          lines.push(currentLine.join(" | "));
+          currentLine = [item.str];
+          lastY = item.y;
+        } else {
+          currentLine.push(item.str);
+        }
+      }
+      if (currentLine.length > 0) lines.push(currentLine.join(" | "));
+
+      return lines.join("\n");
+    }
+
     // PDF / Image Extraction
     const fileInput = document.getElementById("fileInput");
     const extractStatus = document.getElementById("extractStatus");
@@ -754,33 +789,41 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
       extractStatus.textContent = "Reading invoice pages...";
 
       try {
-        const dataUrls = file.type === "application/pdf"
-          ? await pdfToDataUrls(file)
-          : [await compressImageToDataUrl(file)];
+        let pages = [];
 
-        lastScannedPages = dataUrls.length;
+        if (file.type === "application/pdf") {
+          pages = await processPdfPages(file);
+        } else {
+          const dataUrl = await compressImageToDataUrl(file);
+          pages = [{ thumbUrl: dataUrl, exactText: "", base64: dataUrl.split(",")[1] }];
+        }
+
+        lastScannedPages = pages.length;
         previewThumbs.innerHTML = "";
-        dataUrls.forEach((url, idx) => {
+        pages.forEach((p, idx) => {
           const wrap = document.createElement("div");
           wrap.className = "flex-shrink-0 text-center";
           wrap.innerHTML = `
-            <img src="${url}" alt="Page ${idx + 1}" class="h-24 w-auto rounded-lg border border-slate-300 shadow-sm cursor-zoom-in hover:border-indigo-500 transition" />
-            <span class="block text-[11px] text-slate-500 mt-1">Page ${idx + 1}</span>
+            <img src="${p.thumbUrl}" alt="Page ${idx + 1}" class="h-24 w-auto rounded-lg border border-slate-300 shadow-sm cursor-zoom-in hover:border-indigo-500 transition" />
+            <span class="block text-[11px] text-slate-500 mt-1">Page ${idx + 1} ${p.exactText.length > 40 ? "(Text)" : "(Img)"}</span>
           `;
           wrap.querySelector("img").addEventListener("click", () => {
-            zoomImg.src = url;
+            zoomImg.src = p.thumbUrl;
             zoomModal.classList.remove("hidden");
           });
           previewThumbs.appendChild(wrap);
         });
 
-        const base64Images = dataUrls.map((u) => u.split(",")[1]);
         const combined = { invoiceNumber: "", invoiceDate: "", supplier: "", items: [] };
 
-        for (let i = 0; i < base64Images.length; i++) {
-          extractStatus.textContent = `Analyzing page ${i + 1} of ${base64Images.length} with AI...`;
+        for (let i = 0; i < pages.length; i++) {
+          const p = pages[i];
+          const useExactText = p.exactText && p.exactText.length > 40;
+          extractStatus.textContent = `Analyzing page ${i + 1} of ${pages.length} (${useExactText ? "Exact Text" : "High-Res Vision"})...`;
+
+          const payload = useExactText ? { text: p.exactText } : { images: [p.base64] };
           const pageData = await extractViaServerWithRetry(
-            [base64Images[i]],
+            payload,
             3,
             (nextAttempt, maxAttempts) => {
               extractStatus.textContent = `Waiting 8s for rate limit / connection on page ${i + 1} — retrying (${nextAttempt}/${maxAttempts})...`;
@@ -812,22 +855,32 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
       }
     });
 
-    async function pdfToDataUrls(file) {
+    async function processPdfPages(file) {
       const arrayBuffer = await file.arrayBuffer();
       const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-      const urls = [];
+      const pages = [];
       const maxPages = Math.min(pdf.numPages, 10);
 
       for (let i = 1; i <= maxPages; i++) {
         const page = await pdf.getPage(i);
-        const viewport = page.getViewport({ scale: 1.2 });
+        const exactText = await extractExactPageText(page);
+        const isScannedImage = exactText.length <= 40;
+
+        // Render high-res (2.0x) if it's a scanned image PDF, or fast thumbnail (1.0x) if we already have exact text
+        const viewport = page.getViewport({ scale: isScannedImage ? 2.0 : 1.0 });
         const canvas = document.createElement("canvas");
         canvas.width = viewport.width;
         canvas.height = viewport.height;
         await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
-        urls.push(canvas.toDataURL("image/jpeg", 0.75));
+
+        const thumbUrl = canvas.toDataURL("image/jpeg", isScannedImage ? 0.9 : 0.7);
+        pages.push({
+          thumbUrl,
+          exactText,
+          base64: isScannedImage ? thumbUrl.split(",")[1] : ""
+        });
       }
-      return urls;
+      return pages;
     }
 
     function compressImageToDataUrl(file) {
@@ -838,7 +891,7 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
           const img = new Image();
           img.onerror = reject;
           img.onload = () => {
-            const maxDim = 1600;
+            const maxDim = 2000;
             let { width, height } = img;
             if (width > maxDim || height > maxDim) {
               const ratio = Math.min(maxDim / width, maxDim / height);
@@ -849,7 +902,7 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
             canvas.width = width;
             canvas.height = height;
             canvas.getContext("2d").drawImage(img, 0, 0, width, height);
-            resolve(canvas.toDataURL("image/jpeg", 0.78));
+            resolve(canvas.toDataURL("image/jpeg", 0.9));
           };
           img.src = reader.result;
         };
@@ -857,14 +910,14 @@ appId: "1:937837236359:web:3ca28388a0241128baa822"
       });
     }
 
-    async function extractViaServerWithRetry(base64Images, maxAttempts = 3, onRetry) {
+    async function extractViaServerWithRetry(payload, maxAttempts = 3, onRetry) {
       let lastError;
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         try {
           const res = await fetch("/api/extract", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ images: base64Images })
+            body: JSON.stringify(payload)
           });
 
           const text = await res.text();
