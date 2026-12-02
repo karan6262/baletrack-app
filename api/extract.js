@@ -8,6 +8,19 @@ module.exports = async function handler(req, res) {
     return res.status(500).json({ error: "GROQ_API_KEY is not set in Vercel Environment Variables." });
   }
 
+  // Safely pulls out the JSON object even if the model adds extra text or markdown
+  function safeParseJson(rawText) {
+    if (!rawText) return { invoiceNumber: "", invoiceDate: "", supplier: "", items: [] };
+    const cleaned = rawText.replace(/```json|```/gi, "").trim();
+    const firstBrace = cleaned.indexOf("{");
+    const lastBrace = cleaned.lastIndexOf("}");
+    if (firstBrace === -1 || lastBrace === -1) {
+      throw new Error("AI did not return a valid JSON object.");
+    }
+    const jsonSlice = cleaned.slice(firstBrace, lastBrace + 1);
+    return JSON.parse(jsonSlice);
+  }
+
   try {
     const { text, images } = req.body;
 
@@ -29,9 +42,10 @@ STRICT RULES:
 3. Do NOT confuse the main header Invoice/Bill Number with the item's Bale/Challan/Case Number.
 4. If multiple item rows belong to the same Bale/Case/Challan and the number is only printed on the first row (blank below it), repeat that exact baleNumber on those following rows.
 5. Extract EVERY item row on this page. Combine quality/shade/fabric columns clearly into "description".
-6. Return pure JSON only, no markdown or extra text.`;
+6. NEVER put raw double quotes (") inside values (write "60 inch" instead of 60").
+7. Return pure JSON only, with no markdown fences or extra commentary.`;
 
-    // MODE 1: Exact digital PDF text (100% digit accuracy, much faster)
+    // MODE 1: Exact digital PDF text
     if (text && typeof text === "string" && text.trim().length > 0) {
       const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
@@ -42,7 +56,7 @@ STRICT RULES:
         body: JSON.stringify({
           model: "openai/gpt-oss-120b",
           temperature: 0,
-          response_format: { type: "json_object" },
+          max_tokens: 4096,
           messages: [
             {
               role: "user",
@@ -60,11 +74,10 @@ STRICT RULES:
       }
 
       const rawText = data.choices?.[0]?.message?.content || "{}";
-      const cleaned = rawText.replace(/```json|```/g, "").trim();
-      return res.status(200).json(JSON.parse(cleaned));
+      return res.status(200).json(safeParseJson(rawText));
     }
 
-    // MODE 2: High-res Vision fallback (for camera photos or scanned image PDFs)
+    // MODE 2: High-res Vision fallback
     if (!images || !Array.isArray(images) || images.length === 0) {
       return res.status(400).json({ error: "No invoice text or images provided." });
     }
@@ -82,7 +95,7 @@ STRICT RULES:
         body: JSON.stringify({
           model: "qwen/qwen3.8-27b",
           temperature: 0,
-          response_format: { type: "json_object" },
+          max_tokens: 4096,
           messages: [
             {
               role: "user",
@@ -106,8 +119,7 @@ STRICT RULES:
       }
 
       const rawText = data.choices?.[0]?.message?.content || "{}";
-      const cleaned = rawText.replace(/```json|```/g, "").trim();
-      const parsed = JSON.parse(cleaned);
+      const parsed = safeParseJson(rawText);
 
       if (!combined.invoiceNumber && parsed.invoiceNumber) combined.invoiceNumber = parsed.invoiceNumber;
       if (!combined.invoiceDate && parsed.invoiceDate) combined.invoiceDate = parsed.invoiceDate;
